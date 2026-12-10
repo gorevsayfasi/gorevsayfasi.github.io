@@ -2865,10 +2865,11 @@
       var REF_DENEME = 3;       // referans yoksa kart anında en çok deneme
       var KIYAS_ESIK = 3;       // aile farkı (karşılaştırılamaz) art arda okuma eşiği
       var REF_MAX = 12;
+      var DENEME_SINIR = 3;     // v6 yumuşatma: aynı kilitte 2 başarısız denemeden sonra 3. deneme geçer (kilit k.ydeneme, dogrula d.ydeneme)
       var TAZELE_MS = 30 * 60 * 1000;
       var YUKLENDI = Date.now();
       var ORJ_FETCH = (typeof window.fetch === 'function') ? window.fetch.bind(window) : null;
-      var kart = null, kontrolSoz = null, zamanlayici = null, kullaniciBasti = false, bilgiTip = '', gecir = false, dogrulaniyor = false;
+      var kart = null, kontrolSoz = null, zamanlayici = null, kullaniciBasti = false, bilgiTip = '', gecir = false, dogrulaniyor = false, yaptimBekliyor = false;
 
       function dk(hm) { var p = hm.split(':'); return (+p[0]) * 60 + (+p[1]); }
       function istParca(d) {
@@ -3149,8 +3150,10 @@
       function kapat() {
         var o = durum();
         var k = o.kilit;
-        if (k && k.acildi && k.refs && k.refs.length && k.pencere === seansAnahtari(new Date())) {
-          o.dogrula = { pencere: k.pencere, sid: k.sid, n: k.n, refs: k.refs, t: Date.now() };
+        if (k && k.acildi && k.sayac) {
+          o.dogrula = null; // v6: deneme sayacıyla açıldı → "Başla" bu açılışı tekrar kilitlemez
+        } else if (k && k.acildi && k.refs && k.refs.length && k.pencere === seansAnahtari(new Date())) {
+          o.dogrula = { pencere: k.pencere, sid: k.sid, n: k.n, refs: k.refs, t: Date.now(), ydeneme: k.ydeneme | 0 };
         }
         o.kilit = null; o.refs = [];
         yaz(o);
@@ -3187,15 +3190,25 @@
           var k = durum().kilit;
           if (!k) { kapat(); return; }
           if (k.acildi) { kapat(); return; }
+          if (yaptimBekliyor) return; // v6: süren kontrol bitmeden gelen tekrar basış (çift dokunuş) deneme sayılmaz
+          yaptimBekliyor = true;
+          var ykt = k.t, yks = k.sid;
           kullaniciBasti = true; bilgiTip = 'kontrol'; bilgiYaz();
           var bekle = kontrolSoz || kontrol();
           Promise.resolve(bekle).then(function () {
-            var k2 = durum().kilit;
+            yaptimBekliyor = false;
+            var o2 = durum(), k2 = o2.kilit;
             if (!k2) return;
             if (k2.acildi) { kapat(); return; }
+            // v6: kontrol bitti, kart hâlâ kilitli (IP aynı / okunamadı) → başarısız deneme; DENEME_SINIR'ıncı denemede kilit açılır
+            if (k2.t === ykt && k2.sid === yks && !tarayiciKesikMi()) {
+              k2.ydeneme = (k2.ydeneme | 0) + 1;
+              if (k2.ydeneme >= DENEME_SINIR) { k2.acildi = true; k2.sayac = true; yaz(o2); bilgiTip = ''; kapat(); return; }
+              yaz(o2);
+            }
             if (bilgiTip === 'kontrol') bilgiTip = (k2.ipDurum === 'alindi') ? 'ayni' : '';
             bilgiYaz();
-          });
+          }, function () { yaptimBekliyor = false; });
         });
         return kart;
       }
@@ -3260,7 +3273,8 @@
           if (o.n % HER === 0) {
             var refs = (o.refs || []).slice();
             o.kilit = { sid: sid, n: o.n, pencere: pen, t: Date.now(), acildi: false, refs: refs,
-                        ipDurum: refs.length ? 'alindi' : 'bekle', deneme: 0, hata: 0, kiyas: 0 };
+                        ipDurum: refs.length ? 'alindi' : 'bekle', deneme: 0, hata: 0, kiyas: 0, ydeneme: 0 };
+            o.dogrula = null;
             kullaniciBasti = false; bilgiTip = '';
           } else if (o.kilit) {
             o.kilit = null;
@@ -3306,9 +3320,11 @@
           var o2 = durum(), d2 = o2.dogrula;
           if (!d2) { gecir = true; try { b.click(); } finally { gecir = false; } return; }
           var s = v ? kiyasla(d2.refs, v) : 'okunamadi';
+          var yd = (d2.ydeneme | 0) + 1;
+          if (s === 'ayni' && yd >= DENEME_SINIR) s = 'sayac'; // v6: sınırdaki deneme geçer (yeniden kilitlenmez)
           if (s === 'ayni') {
             o2.kilit = { sid: d2.sid, n: d2.n, pencere: d2.pencere, t: Date.now(), acildi: false, refs: d2.refs,
-                         ipDurum: 'alindi', deneme: 0, hata: 0, kiyas: 0, tekrar: true };
+                         ipDurum: 'alindi', deneme: 0, hata: 0, kiyas: 0, tekrar: true, ydeneme: yd };
             o2.dogrula = null; yaz(o2);
             kullaniciBasti = true; bilgiTip = 'ayni';
             kilitGuncelle();
