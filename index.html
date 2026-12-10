@@ -707,15 +707,18 @@
     }
     .ucak4-durum.show { display: flex; }
     .ucak4 .btn.ucak4-tamam { min-height: 50px; }
-    /* UCAK4 kilit (10.12.2026 10:53): "Yaptım" bağlantı kesilip geri gelene kadar kilitli */
-    .ucak4 .btn.ucak4-tamam:disabled { opacity: 1; background: #e5e7eb; color: #6b7280; box-shadow: none; cursor: not-allowed; }
-    .ucak4 .btn.ucak4-tamam.acik { background: var(--ok, #16a34a); box-shadow: 0 6px 18px rgba(22,163,74,0.3); }
+    /* UCAK4 v4 kilit (10.12.2026): "Yaptım" IP değişene kadar kilitli (aria-disabled; basılınca IP yeniden kontrol edilir) */
+    .ucak4 .btn.ucak4-tamam:disabled,
+    .ucak4 .btn.ucak4-tamam[aria-disabled="true"] { opacity: 1; background: #e5e7eb; color: #6b7280; box-shadow: none; cursor: not-allowed; }
+    .ucak4 .btn.ucak4-tamam.acik,
+    .ucak4 .btn.ucak4-tamam.acik[aria-disabled] { background: var(--ok, #16a34a); box-shadow: 0 6px 18px rgba(22,163,74,0.3); }
     .ucak4-kilit {
       display: flex; align-items: center; justify-content: center; gap: 6px;
       margin-top: 10px; font-size: 13px; font-weight: 700; color: #9a3412;
     }
     .ucak4-kilit[hidden] { display: none !important; }
     .ucak4-kilit svg { width: 15px; height: 15px; flex: 0 0 15px; }
+    .ucak4-kilit span { text-align: left; line-height: 1.35; }
   </style>
 </head>
 <body>
@@ -2820,32 +2823,38 @@
     })();
   </script>
   <script>
-    /* UCAK4 (10.12.2026): her 4. tamamlanan turda (4, 8, 12 …) teşekkür ekranında
-       "telefonunu uçak moduna al, kapat" uyarı kartı. Yalnız bilgi/hatırlatma amaçlıdır; tur içindeki
-       link tıklamasını engellemez, süre/bariyer eklemez, sunucuya istek atmaz.
+    /* UCAK4 v4 (10.12.2026, IP KİLİDİ — YAYINLANMADI): her seansta her 4. tamamlanan turda (4, 8, 12 …) teşekkür
+       ekranında "telefonunu uçak moduna al, kapat" uyarı kartı. Tur içindeki link tıklamasını engellemez.
        Tur sayımı telefonda (localStorage 'tkUcak4'), 8 seans penceresine göre: [S−2 dk, S+1 saat), Pazar yok.
-       Pencere değişince sayaç sıfırlanır. Aynı tur (sessionId) iki kez sayılmaz.
+       Pencere değişince sayaç ve kilit sıfırlanır. Aynı tur (sessionId) iki kez sayılmaz.
 
-       BAĞLANTI KURALI (10:52): "kesildi ve geri geldi" = şu iki durumdan biri, tamamlanmış olarak (geri gelmiş):
-         a) Tarayıcı 'offline' olayı (veya sayfa açılışında navigator.onLine === false), sonra 'online' olayı
-            ya da sonraki bir sayfa açılışında navigator.onLine === true.
-         b) Sunucuya (API) giden bir fetch isteğinin ağ hatasıyla düşmesi (HTTP yanıtı hiç gelmedi), sonra
-            herhangi bir API isteğinin yanıt alması (HTTP 4xx/5xx de "ağ çalışıyor" sayılır).
-       Her tamamlanmış kesinti→dönüş döngüsünün zamanı ve seans penceresi localStorage'a yazılır (sayfa
-       çevrimdışıyken yenilense de kaybolmaz).
-       ATLAMA KALDIRILDI (11:03): 4./8./12. turda kart HER ZAMAN gösterilir; seansta daha önce bağlantı
-       kesilip gelmiş olsa da olmasa da uçak modu adımları istenir.
-       KİLİT (10:53): "Yaptım" düğmesi, kart göründükten SONRA bir kesinti→dönüş olana kadar
-       kilitlidir ("Yapılmadan geçilmez"). Bu sırada teşekkür ekranındaki "Yeni oturum başlat" (ve varsa
-       "N. tura başla") düğmesi tutulur. Giriş ekranındaki "Başla" ve tur içindeki link tıklaması serbesttir.
-       Döngü olunca kilit açılır, "Bağlantın yenilendi ✓" görünür; "Yaptım" kartı kapatır. */
+       IP KİLİDİ (v4): kart göründüğü anda kullanıcının IP'si okunur ve kilitle birlikte localStorage'a yazılır
+       (yalnız tek yönlü özet olarak; düz IP saklanmaz, ekrana yazılmaz, hiçbir yere gönderilmez/loglanmaz).
+         • "Yaptım" kilitlidir; kart açıkken IP yeniden okunur (bağlantı geri gelince, "Yaptım"a basınca, ayrıca
+           birkaç sn'de bir). Okunan IP, kilitteki IP'den FARKLIYSA kilit açılır (bağlantı döngüsü ayrıca aranmaz).
+         • Kilitliyken "Yeni oturum başlat", "N. tura başla" VE giriş ekranındaki "Başla" tutulur. Kilit localStorage'da
+           durduğu için sayfa yenilense de sürer; giriş ekranında da kart gösterilir (yenile + Başla ile atlama kapandı).
+         • IP okunamazsa (istek hatası/zaman aşımı) süresiz kilitlenmez: eski kural (bağlantı kesildi → geri geldi)
+           uygulanır. Referans IP hiç alınamazsa ya da kilit açıkken IP okuması 3 kez üst üste başarısız olup bu arada
+           bağlantı döngüsü de olduysa bu eski kural geçerlidir.
+         • Kilit seans değişince (veya mola/Pazar) kalkar.
+       IP kaynağı: https://gorev-sayfa.pages.dev/api/ip (CORS *, no-store) — www/yedek'te /api/ip yok (404).
+       BAĞLANTI DÖNGÜSÜ (eski kural, yedek olarak): 'offline'→'online' olayı ya da API isteği ağ hatası → yanıt. */
     (function () {
       var KEY = 'tkUcak4';
       var HER = 4;
       var SEANSLAR = [['09:00', '10:00'], ['11:00', '12:00'], ['13:00', '14:00'], ['15:00', '16:00'],
                       ['17:00', '18:00'], ['19:00', '20:00'], ['21:00', '22:00'], ['23:00', '24:00']];
-      var TUTULAN = '#btn-restart, #btn-next-round';
+      var TUTULAN = '#btn-restart, #btn-next-round, #btn-start';
+      var IP_URL = 'https://gorev-sayfa.pages.dev/api/ip';
+      try { if (location.hostname === 'gorev-sayfa.pages.dev') IP_URL = '/api/ip'; } catch (eH) {}
+      var IP_ZAMAN = 4000;      // tek okuma zaman aşımı (ms)
+      var REF_DENEME = 3;       // referans IP için en çok deneme
+      var HATA_ESIK = 3;        // kilit açıkken üst üste başarısız okuma eşiği
+      // Sayfanın fetch sarmalayıcısından ÖNCE yakalanır: IP okumaları bağlantı-döngüsü gözlemine karışmaz.
+      var ORJ_FETCH = (typeof window.fetch === 'function') ? window.fetch.bind(window) : null;
       var kart = null, acikSid = null, tarayiciKesik = false, agKesik = false;
+      var kontrolSoz = null, zamanlayici = null, kullaniciBasti = false, bilgiTip = '';
 
       function dk(hm) { var p = hm.split(':'); return (+p[0]) * 60 + (+p[1]); }
       function istParca(d) {
@@ -2872,7 +2881,7 @@
       function yaz(o) { try { localStorage.setItem(KEY, JSON.stringify(o)); } catch (e) {} }
       function durum() { return oku() || {}; }
 
-      // ---------- bağlantı: kesinti → dönüş döngüleri ----------
+      // ---------- bağlantı: kesinti → dönüş döngüleri (yedek kural) ----------
       function kesintiBasla(kaynak) {
         var o = durum();
         o.kesik = o.kesik || {};
@@ -2893,6 +2902,7 @@
         if (o.donguler.length > 40) o.donguler = o.donguler.slice(-40);
         yaz(o);
         kilitGuncelle();
+        if (kaynak === 'tarayici') setTimeout(function () { try { kontrol(); } catch (e) {} }, 800); // ağ otursun
       }
       function tarayiciKesikMi() { try { return navigator.onLine === false; } catch (e) { return false; } }
 
@@ -2936,7 +2946,138 @@
         return false;
       }
 
+      // ---------- IP okuma ve karşılaştırma ----------
+      // IP hiçbir yere yazılmaz/loglanmaz/gösterilmez: yalnız tam adresin tek yönlü özeti saklanır.
+      function ozetle(s) {
+        var h1 = 0x811c9dc5, h2 = 5381, i, c;
+        s = 'tk-ucak4|' + s;
+        for (i = 0; i < s.length; i++) {
+          c = s.charCodeAt(i);
+          h1 ^= c; h1 = Math.imul(h1, 0x01000193) >>> 0;
+          h2 = (Math.imul(h2, 33) + c) >>> 0;
+        }
+        return h1.toString(36) + '.' + h2.toString(36);
+      }
+      /** Ham IP → { h: özet, fam: 4|6 } ya da geçersizse null. IPv6 TAM adres olarak karşılaştırılır (/64 değil). */
+      function ipOzet(ip) {
+        if (typeof ip !== 'string') return null;
+        ip = ip.trim().toLowerCase().replace(/^\[|\]$/g, '');
+        var m = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(ip);
+        if (m) ip = m[1];
+        if (!/^[0-9a-f:.]{2,45}$/.test(ip) || !(ip.indexOf(':') >= 0 || /^\d+\.\d+\.\d+\.\d+$/.test(ip))) return null;
+        if (ip.indexOf(':') >= 0) { // IPv6: yazım farkı (sıkıştırma, baştaki sıfırlar) değişim sayılmasın → 8 gruba aç
+          var cift = ip.split('::');
+          if (cift.length > 2) return null;
+          var sol = cift[0] ? cift[0].split(':') : [], sag = (cift.length === 2 && cift[1]) ? cift[1].split(':') : [];
+          if (cift.length === 1 && sol.length !== 8) return null;
+          var g = sol.concat(new Array(Math.max(0, 8 - sol.length - sag.length)).fill('0'), sag);
+          if (g.length !== 8) return null;
+          for (var gi = 0; gi < 8; gi++) { if (!/^[0-9a-f]{1,4}$/.test(g[gi])) return null; g[gi] = g[gi].replace(/^0+(?=.)/, ''); }
+          ip = g.join(':');
+        }
+        return { h: ozetle(ip), fam: ip.indexOf(':') >= 0 ? 6 : 4 };
+      }
+      /** Promise → { h, fam } ya da null (hata / zaman aşımı / geçersiz yanıt). Asla reddedilmez. */
+      function ipOku() {
+        return new Promise(function (res) {
+          var bitti = false, ctl = null, tid = null;
+          function son(v) {
+            if (bitti) return; bitti = true;
+            try { clearTimeout(tid); } catch (e) {}
+            try { if (ctl) ctl.abort(); } catch (e) {}
+            res(v);
+          }
+          if (!ORJ_FETCH) { son(null); return; }
+          try {
+            ctl = (typeof AbortController === 'function') ? new AbortController() : null;
+            tid = setTimeout(function () { son(null); }, IP_ZAMAN);
+            ORJ_FETCH(IP_URL + '?_=' + Date.now(), { cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', signal: ctl ? ctl.signal : undefined })
+              .then(function (r) { return r.ok ? r.json() : null; })
+              .then(function (d) { son(ipOzet(d && d.ip)); })
+              .catch(function () { son(null); });
+          } catch (e) { son(null); }
+        });
+      }
+
+      /** Kilit açıkken IP kontrolü (tek seferde tek istek). Kilit durumunu günceller, kartı yeniler. */
+      function kontrol() {
+        if (kontrolSoz) return kontrolSoz;
+        var k0 = durum().kilit;
+        if (!k0 || k0.acildi) return Promise.resolve();
+        if (k0.ipDurum !== 'alindi' && k0.ipDurum !== 'bekle') { kilitGuncelle(); return Promise.resolve(); } // eski kural
+        if (k0.ipDurum === 'alindi' && tarayiciKesikMi()) return Promise.resolve(); // çevrimdışıyken sorma
+        var kt = k0.t, ks = k0.sid;
+        kontrolSoz = ipOku().then(function (cur) {
+          kontrolSoz = null;
+          var o = durum(), k = o.kilit;
+          if (!k || k.acildi || k.t !== kt || k.sid !== ks) return;
+          var pen = seansAnahtari(new Date());
+          if (k.ipDurum === 'bekle') {
+            if (cur && !donguVarMi(o, pen, k.t)) { k.ipH = cur.h; k.fam = cur.fam; k.ipDurum = 'alindi'; k.hata = 0; }
+            else if (cur) { k.ipDurum = 'okunamadi'; }   // referans gelmeden bağlantı döngüsü olmuş: eski kural
+            else { k.deneme = (k.deneme | 0) + 1; if (k.deneme >= REF_DENEME) k.ipDurum = 'okunamadi'; }
+            yaz(o);
+          } else if (k.ipDurum === 'alindi') {
+            if (cur) {
+              k.hata = 0;
+              if (cur.h !== k.ipH) { k.acildi = true; bilgiTip = ''; }
+              else bilgiTip = (kullaniciBasti || donguVarMi(o, pen, k.t)) ? 'ayni' : '';
+              yaz(o);
+            } else if (!tarayiciKesikMi()) {
+              k.hata = (k.hata | 0) + 1;
+              if (k.hata >= HATA_ESIK && donguVarMi(o, pen, k.t)) k.ipDurum = 'okunamadi'; // doğrulanamıyor: eski kural
+              if (kullaniciBasti) bilgiTip = 'okunamiyor';
+              yaz(o);
+            }
+          }
+          kilitGuncelle();
+        });
+        return kontrolSoz;
+      }
+      function durdur() { if (zamanlayici) { clearTimeout(zamanlayici); zamanlayici = null; } }
+      function planla() {
+        if (zamanlayici) return;
+        var k = durum().kilit;
+        if (!k || k.acildi) return;
+        var yas = Date.now() - (+k.t || 0), gec = 0;
+        if (k.ipDurum === 'bekle') gec = 1500;
+        else if (k.ipDurum === 'alindi') gec = yas < 60000 ? 4000 : (yas < 300000 ? 10000 : 30000); // sunucuyu yormamak için aralık uzar
+        if (!gec) return; // 'okunamadi': ağ isteği yok, eski kural olay tabanlı
+        zamanlayici = setTimeout(function () {
+          zamanlayici = null;
+          if (document.visibilityState === 'hidden') { planla(); return; }
+          kontrol().then(planla, planla);
+        }, gec);
+      }
+
       // ---------- kart ----------
+      var BILGI = {
+        '': 'Yapılmadan geçilmez',
+        'kontrol': 'Kontrol ediliyor…',
+        'ayni': 'IP adresin henüz değişmedi. Uçak modunda biraz daha bekle.',
+        'okunamiyor': 'Bağlantı kontrol edilemedi, tekrar deneniyor…'
+      };
+      function kartYerlestir() {
+        var th = document.getElementById('screen-thanks');
+        var en = document.getElementById('screen-entry');
+        var hedef = (th && th.classList.contains('active')) ? th : (en || th);
+        if (!hedef) { if (kart.parentNode !== document.body) document.body.appendChild(kart); return; }
+        if (hedef === th) {
+          var turBox = document.getElementById('tur-box');
+          var ref = (turBox && turBox.parentNode === th) ? turBox : null;
+          if (kart.parentNode !== th || (ref && kart.nextSibling !== ref)) th.insertBefore(kart, ref);
+        } else {
+          var sd = en.querySelector('.step-desc');
+          var ref2 = (sd && sd.parentNode === en) ? sd : null;
+          if (kart.parentNode !== en || (ref2 && kart.nextSibling !== ref2)) en.insertBefore(kart, ref2);
+        }
+      }
+      function kapat() {
+        var o = durum();
+        o.kilit = null; yaz(o);
+        durdur();
+        if (kart) kart.hidden = true;
+      }
       function kartKur() {
         if (kart) return kart;
         kart = document.createElement('div');
@@ -2960,32 +3101,43 @@
           '</ol>' +
           '<div class="ucak4-durum" id="ucak4-durum">Bağlantın yenilendi ✓</div>' +
           '<div class="ucak4-not">İnternetin geri geldiğinde tıklamaya kaldığın yerden devam edebilirsin.</div>' +
-          '<button type="button" class="btn btn-primary ucak4-tamam" id="ucak4-tamam" disabled aria-disabled="true">Yaptım</button>' +
-          '<div class="ucak4-kilit" id="ucak4-kilit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span>Yapılmadan geçilmez</span></div>';
-        var tesekkur = document.getElementById('screen-thanks');
-        var turBox = document.getElementById('tur-box');
-        if (tesekkur && turBox && turBox.parentNode === tesekkur) tesekkur.insertBefore(kart, turBox);
-        else if (tesekkur) tesekkur.appendChild(kart);
-        else document.body.appendChild(kart);
+          '<button type="button" class="btn btn-primary ucak4-tamam" id="ucak4-tamam" aria-disabled="true">Yaptım</button>' +
+          '<div class="ucak4-kilit" id="ucak4-kilit" aria-live="polite"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span id="ucak4-kilit-yazi">Yapılmadan geçilmez</span></div>';
         kart.querySelector('#ucak4-tamam').addEventListener('click', function () {
-          var o = durum();
-          if (!o.kilit || !o.kilit.acildi) return; // kilitliyken hiçbir şey yapmaz
-          o.kilit = null;
-          yaz(o);
-          kart.hidden = true;
+          var k = durum().kilit;
+          if (!k) { kapat(); return; }
+          if (k.acildi) { kapat(); return; }
+          // Kilitliyken: IP'yi hemen yeniden kontrol et; değiştiyse aynı basışta kapat, değilse bilgi göster.
+          kullaniciBasti = true; bilgiTip = 'kontrol'; bilgiYaz();
+          var bekle = kontrolSoz || kontrol();
+          Promise.resolve(bekle).then(function () {
+            var k2 = durum().kilit;
+            if (!k2) return;                       // seans değişti: kilit zaten kalktı
+            if (k2.acildi) { kapat(); return; }
+            if (bilgiTip === 'kontrol') bilgiTip = (k2.ipDurum === 'alindi') ? 'ayni' : '';
+            bilgiYaz();
+          });
         });
         return kart;
       }
+      function bilgiYaz() {
+        try {
+          if (!kart) return;
+          var y = kart.querySelector('#ucak4-kilit-yazi');
+          if (y) y.textContent = BILGI[bilgiTip] || BILGI[''];
+        } catch (e) {}
+      }
       function kartCiz(n, acik) {
         kartKur();
+        kartYerlestir();
         kart.querySelector('#ucak4-sayi').textContent = String(n);
         kart.querySelector('#ucak4-baslik').textContent = n + ' turu tamamladın!';
         var b = kart.querySelector('#ucak4-tamam');
-        b.disabled = !acik;
         b.setAttribute('aria-disabled', acik ? 'false' : 'true');
         b.classList.toggle('acik', !!acik);
         kart.querySelector('#ucak4-kilit').hidden = !!acik;
         kart.querySelector('#ucak4-durum').classList.toggle('show', !!acik);
+        bilgiYaz();
         kart.hidden = false;
       }
       /** Kilit durumu değişince kartı ve tutulan düğmeleri günceller. */
@@ -2996,12 +3148,16 @@
           var pen = seansAnahtari(new Date());
           if (!pen || pen !== o.kilit.pencere) { // seans değişti: kilit kalkar
             o.kilit = null; yaz(o);
+            durdur();
             if (kart) kart.hidden = true;
             return;
           }
-          if (!o.kilit.acildi && donguVarMi(o, pen, o.kilit.t)) { o.kilit.acildi = true; yaz(o); }
-          acikSid = o.kilit.sid;
-          kartCiz(o.kilit.n, !!o.kilit.acildi);
+          var k = o.kilit;
+          // Eski kural (bağlantı döngüsü) yalnız IP referansı olmayan/okunamayan kilitlerde geçerli.
+          if (!k.acildi && k.ipDurum !== 'alindi' && k.ipDurum !== 'bekle' && donguVarMi(o, pen, k.t)) { k.acildi = true; yaz(o); }
+          acikSid = k.sid;
+          kartCiz(k.n, !!k.acildi);
+          if (k.acildi) durdur(); else planla();
         } catch (e) {}
       }
       function kilitliMi() {
@@ -3027,14 +3183,15 @@
           o.n = (o.n | 0) + 1;
           o.sonSid = sid;
           if (o.n % HER === 0) {
-            // 11:03: atlama yok — her 4. turda kilitli kart gösterilir
-            o.kilit = { sid: sid, n: o.n, pencere: pen, t: Date.now(), acildi: false };
+            // her 4. turda kilitli kart; kart göründüğü an referans IP okunur (ipDurum 'bekle')
+            o.kilit = { sid: sid, n: o.n, pencere: pen, t: Date.now(), acildi: false, ipDurum: 'bekle', deneme: 0, hata: 0 };
+            kullaniciBasti = false; bilgiTip = '';
           } else if (o.kilit) {
             o.kilit = null;
           }
           yaz(o);
-          if (o.kilit) { acikSid = sid; kartCiz(o.kilit.n, false); }
-          else if (kart) kart.hidden = true;
+          if (o.kilit) { acikSid = sid; durdur(); kartCiz(o.kilit.n, false); kontrol(); planla(); }
+          else { durdur(); if (kart) kart.hidden = true; }
         } catch (e) {}
       }
 
@@ -3050,7 +3207,8 @@
         }
       } catch (e) {}
 
-      // Kilitliyken yeni tur başlatan düğmeler tutulur (tur içindeki link düğmesine dokunulmaz).
+      // Kilitliyken yeni tur başlatan düğmeler tutulur: "Yeni oturum başlat", "N. tura başla", giriş ekranında "Başla".
+      // (Tur içindeki link düğmesine dokunulmaz.)
       function tut(ev) {
         try {
           var t = ev.target;
@@ -3058,6 +3216,10 @@
           if (b && kilitliMi()) {
             ev.preventDefault();
             ev.stopImmediatePropagation();
+            if (ev.type === 'click') {
+              try { if (typeof toast === 'function') toast('Önce uçak modu adımını tamamla'); } catch (eT) {}
+              kontrol();
+            }
             kilitGuncelle();
             if (kart && kart.scrollIntoView) { try { kart.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e2) {} }
           }
@@ -3067,22 +3229,30 @@
       document.addEventListener('keydown', function (ev) {
         if (ev.key === 'Enter' || ev.key === ' ') tut(ev);
       }, true);
+      document.addEventListener('visibilitychange', function () {
+        try { if (document.visibilityState === 'visible') { kilitGuncelle(); kontrol(); } } catch (e) {}
+      });
 
       // Sayfa açılışı: çevrimdışıysa kesinti başlar; kayıtlı kesinti varken çevrimiçiyse dönüş sayılır.
       function acilis() {
         try {
           if (tarayiciKesikMi()) kesintiBasla('tarayici'); else kesintiBitti('tarayici');
-          // Yarım kalmış kilit: teşekkür ekranı görünüyorsa kartı yeniden çiz; değilse kilit yalnız yeni tur
-          // başlatmayı tutar (giriş ekranına kart eklenmez).
           var o = durum();
           if (o.kilit) {
             var th = document.getElementById('screen-thanks');
-            if (th && th.classList.contains('active')) kilitGuncelle();
+            var teskur = !!(th && th.classList.contains('active'));
+            if (o.kilit.acildi && !teskur) { o.kilit = null; yaz(o); return; } // açılmış kilit, teşekkür ekranı değil: bitti
+            // YENİLEME: kilit localStorage'da durur. Referans okuması yarım kaldıysa güvenilmez → eski kural.
+            if (o.kilit.ipDurum === 'bekle') { o.kilit.ipDurum = 'okunamadi'; yaz(o); }
+            kilitGuncelle();   // kartı etkin ekrana (teşekkür ya da giriş) çizer; "Başla" kilitli kalır
+            kontrol();
           }
         } catch (e) {}
       }
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', acilis); else acilis();
-      window.addEventListener('pageshow', function () { try { if (!tarayiciKesikMi()) kesintiBitti('tarayici'); } catch (e) {} });
+      window.addEventListener('pageshow', function () {
+        try { if (!tarayiciKesikMi()) kesintiBitti('tarayici'); kilitGuncelle(); kontrol(); } catch (e) {}
+      });
     })();
   </script>
 </body>
