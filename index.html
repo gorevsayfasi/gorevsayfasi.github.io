@@ -2828,6 +2828,7 @@
     })();
   </script>
   <script>
+    var IP_KILIT_AKTIF = false; // 11.12.2026 İbrahim: geçici kapalı. Geri açmak için true yap.
     /* UCAK4 v5 (10.12.2026, IP KİLİDİ SIKILAŞTIRMA — YAYINLANMADI). v4'ün üstüne; tur akışı, kayıt, Seans aynı.
        Her seansta her 4. tamamlanan turda (4, 8, 12 …) teşekkür ekranında uçak modu kartı; "Yaptım" IP değişene kadar kilitli.
        Tur sayımı telefonda (localStorage 'tkUcak4'), 8 seans penceresi [S−2 dk, S+1 saat), Pazar yok.
@@ -3049,6 +3050,7 @@
       // ---------- tur başı: IP'yi arka planda referansa ekle ----------
       function turBasiIp() {
         try {
+          if (!IP_KILIT_AKTIF) return;
           var pen = seansAnahtari(new Date());
           if (!pen) return;
           var o = durum(); pencereAyarla(o, pen); o.turBasT = Date.now(); yaz(o);
@@ -3067,6 +3069,7 @@
 
       /** Kilit açıkken IP kontrolü (tek seferde tek istek). */
       function kontrol() {
+        if (!IP_KILIT_AKTIF) return Promise.resolve();
         if (kontrolSoz) return kontrolSoz;
         var k0 = durum().kilit;
         if (!k0 || k0.acildi) return Promise.resolve();
@@ -3150,7 +3153,9 @@
       function kapat() {
         var o = durum();
         var k = o.kilit;
-        if (k && k.acildi && k.sayac) {
+        if (!IP_KILIT_AKTIF) {
+          o.dogrula = null; // 11.12: kilit kapalı → "Başla"da IP doğrulaması yok
+        } else if (k && k.acildi && k.sayac) {
           o.dogrula = null; // v6: deneme sayacıyla açıldı → "Başla" bu açılışı tekrar kilitlemez
         } else if (k && k.acildi && k.refs && k.refs.length && k.pencere === seansAnahtari(new Date())) {
           o.dogrula = { pencere: k.pencere, sid: k.sid, n: k.n, refs: k.refs, t: Date.now(), ydeneme: k.ydeneme | 0 };
@@ -3228,7 +3233,7 @@
         b.setAttribute('aria-disabled', acik ? 'false' : 'true');
         b.classList.toggle('acik', !!acik);
         kart.querySelector('#ucak4-kilit').hidden = !!acik;
-        kart.querySelector('#ucak4-durum').classList.toggle('show', !!acik);
+        kart.querySelector('#ucak4-durum').classList.toggle('show', !!acik && IP_KILIT_AKTIF);
         bilgiYaz();
         kart.hidden = false;
       }
@@ -3244,6 +3249,7 @@
             return;
           }
           var k = o.kilit;
+          if (!IP_KILIT_AKTIF && !k.acildi) { k.acildi = true; k.sayac = true; yaz(o); } // 11.12: kilit kapalı
           // Yedek kural yalnız hiç IP referansı yoksa ve kesinti KART GÖRÜNDÜKTEN SONRA başladıysa.
           if (!k.acildi && k.ipDurum === 'okunamadi' && !(k.refs && k.refs.length) && donguVarMi(o, pen, k.t, true)) { k.acildi = true; yaz(o); }
           kartCiz(k.n, !!k.acildi);
@@ -3251,6 +3257,7 @@
         } catch (e) {}
       }
       function kilitliMi() {
+        if (!IP_KILIT_AKTIF) return false;
         var o = durum();
         if (!o.kilit || o.kilit.acildi) return false;
         var pen = seansAnahtari(new Date());
@@ -3272,7 +3279,7 @@
           o.sonSid = sid;
           if (o.n % HER === 0) {
             var refs = (o.refs || []).slice();
-            o.kilit = { sid: sid, n: o.n, pencere: pen, t: Date.now(), acildi: false, refs: refs,
+            o.kilit = { sid: sid, n: o.n, pencere: pen, t: Date.now(), acildi: !IP_KILIT_AKTIF, sayac: !IP_KILIT_AKTIF, refs: refs,
                         ipDurum: refs.length ? 'alindi' : 'bekle', deneme: 0, hata: 0, kiyas: 0, ydeneme: 0 };
             o.dogrula = null;
             kullaniciBasti = false; bilgiTip = '';
@@ -3281,9 +3288,11 @@
           }
           yaz(o);
           if (o.kilit) {
-            durdur(); kartCiz(o.kilit.n, false);
+            durdur(); kartCiz(o.kilit.n, !IP_KILIT_AKTIF);
             // kart anında da bir okuma: tur başında okunamadıysa referans olur; okunduysa (kopma yoksa) referansa eklenir
-            if (o.kilit.ipDurum === 'alindi' && !tarayiciKesikMi()) {
+            if (!IP_KILIT_AKTIF) {
+              /* 11.12: kilit kapalı — IP okunmaz, kart açık */
+            } else if (o.kilit.ipDurum === 'alindi' && !tarayiciKesikMi()) {
               var kt = o.kilit.t, t0 = Math.min(+o.turBasT || kt, kt);
               ipOku(aileler(refs)).then(function (v) {
                 var o2 = durum(), k2 = o2.kilit;
@@ -3311,6 +3320,7 @@
       /** Kilit açıldıktan sonraki ilk "Başla": IP hâlâ referanslardan biriyse yeniden kilitlenir. */
       function dogrulaVeGec(b) {
         var o = durum(), d = o.dogrula, pen = seansAnahtari(new Date());
+        if (!IP_KILIT_AKTIF) { if (d) { o.dogrula = null; yaz(o); } return false; } // 11.12: kilit kapalı
         if (!d || !pen || d.pencere !== pen) { if (d) { o.dogrula = null; yaz(o); } return false; }
         if (dogrulaniyor) return true;
         dogrulaniyor = true;
@@ -3358,7 +3368,7 @@
           if (b.disabled) return;
           // Kilit açıldı ama "Yaptım"a basılmadan devam ediliyor: kart kapanır, doğrulama sonraki Başla'ya taşınır
           var o0 = durum();
-          if (o0.kilit && o0.kilit.acildi) kapat();
+          if (o0.kilit && (o0.kilit.acildi || !IP_KILIT_AKTIF)) kapat();
           // Eski sekme: 30 dk'dan uzun açık sayfa, teşekkür ekranında "Yeni oturum başlat" → yeniden yükle (yeni sürüm)
           if (b.id === 'btn-restart' && teskurAktif() && Date.now() - YUKLENDI > TAZELE_MS && !tarayiciKesikMi()) {
             durdurOlay(ev);
