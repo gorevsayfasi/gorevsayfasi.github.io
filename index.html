@@ -3420,5 +3420,225 @@
       });
     })();
   </script>
+  <script>
+    /* RAKAM3 (14.12.2026, İbrahim): makro / oto-tıklayıcıya karşı "ekrandaki 3 rakamı seç" doğrulaması.
+       Tur sonunda (teşekkür ekranı) rastgele aralıkla (3–5 turda bir) çıkar; çözülmeden devam edilemez.
+       Uçak modu kartıyla aynı anda çıkmaz: aynı tura denk gelirse bir sonraki tura kayar.
+       Kayıt: tiklama-api action 'dogrulama' (D1 dogrulama tablosu → Tıklama Kayıtları 2 / Doğrulama sekmesi). Kayitlar'a dokunmaz. */
+    var RAKAM_DOGRULAMA = true; // 14.12.2026 İbrahim: rakam doğrulaması AÇIK. Kapatmak için false yap (kayıt da durur).
+    var RAKAM_KAYIT = true;     // Doğrulama sonuçlarını Excel'e (Doğrulama sekmesi) gönder. false = yalnız ekranda çalışır, kayıt yok.
+    (function () {
+      if (!RAKAM_DOGRULAMA) return;
+      var KEY = 'tkRakam3';
+      var ARALIK_MIN = 3, ARALIK_MAX = 5;
+      var BEKLEYEN_OMUR = 12 * 60 * 60 * 1000; // 12 saatten eski çözülmemiş doğrulama düşer
+      var SEANSLAR = [['09:00', '10:00'], ['11:00', '12:00'], ['13:00', '14:00'], ['15:00', '16:00'],
+                      ['17:00', '18:00'], ['19:00', '20:00'], ['21:00', '22:00'], ['23:00', '24:00']];
+      var TUTULAN = '#btn-restart, #btn-next-round, #btn-start';
+      var kutu = null, hedefRakam = [], secilen = 0;
+
+      function rnd(n) {
+        try { var a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] % n; } catch (e) { return Math.floor(Math.random() * n); }
+      }
+      function aralik() { return ARALIK_MIN + rnd(ARALIK_MAX - ARALIK_MIN + 1); }
+      function karistir(a) { for (var i = a.length - 1; i > 0; i--) { var j = rnd(i + 1), t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
+      function oku() { try { return JSON.parse(localStorage.getItem(KEY) || 'null') || {}; } catch (e) { return {}; } }
+      function yaz(o) { try { localStorage.setItem(KEY, JSON.stringify(o)); } catch (e) {} }
+      function dk(hm) { var p = hm.split(':'); return (+p[0]) * 60 + (+p[1]); }
+      /** Seans penceresi anahtarı ("2026-12-14#S5"); pencere dışıysa günün "dışarı" anahtarı. */
+      function pencere() {
+        var o = {};
+        try {
+          new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Istanbul', weekday: 'short', year: 'numeric', month: '2-digit',
+            day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date()).forEach(function (p) { o[p.type] = p.value; });
+        } catch (e) { return 'x'; }
+        var tarih = o.year + '-' + o.month + '-' + o.day, m = (+o.hour) * 60 + (+o.minute);
+        if (o.weekday !== 'Sun') for (var i = 0; i < SEANSLAR.length; i++) {
+          if (m >= dk(SEANSLAR[i][0]) - 2 && m < dk(SEANSLAR[i][1])) return tarih + '#S' + (i + 1);
+        }
+        return tarih + '#D';
+      }
+      function ucakGorunur() { var k = document.getElementById('ucak4'); return !!(k && !k.hidden); }
+
+      // ---------- kayıt (tiklama-api; hata olursa sessizce geçer) ----------
+      function kaydet(op, b) {
+        if (!RAKAM_KAYIT || !b || !b.sid) return;
+        try {
+          if (typeof API_URL !== 'string' || !API_URL) return;
+          var body = { action: 'dogrulama', op: op, sessionId: b.sid, tur: b.tur | 0, deneme: b.deneme | 0,
+                       sureMs: op === 'gecti' ? Math.max(0, Date.now() - (+b.t0 || Date.now())) : null,
+                       site: String(location.hostname || '').slice(0, 60) };
+          fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body),
+                           keepalive: true }).then(function () {}, function () {});
+        } catch (e) {}
+      }
+
+      // ---------- ekran ----------
+      function stilEkle() {
+        if (document.getElementById('rakam3-stil')) return;
+        var s = document.createElement('style');
+        s.id = 'rakam3-stil';
+        s.textContent =
+          '.rakam3{position:fixed;inset:0;z-index:1000;background:rgba(17,24,39,.72);display:flex;align-items:center;justify-content:center;padding:12px;overflow-y:auto;-webkit-tap-highlight-color:transparent;touch-action:manipulation}' +
+          '.rakam3[hidden]{display:none}' +
+          '.rakam3-kart{background:#fff;border-radius:18px;width:100%;max-width:380px;padding:18px 16px 16px;box-shadow:0 12px 40px rgba(0,0,0,.35);text-align:center;box-sizing:border-box;margin:auto}' +
+          '.rakam3-baslik{font-size:19px;font-weight:800;color:#111827;margin:0 0 4px}' +
+          '.rakam3-alt{font-size:14px;color:#4b5563;margin:0 0 12px;line-height:1.35}' +
+          '.rakam3-hedef{display:flex;justify-content:center;gap:10px;margin:0 0 10px;user-select:none;-webkit-user-select:none}' +
+          '.rakam3-hane{width:64px;height:74px;border-radius:14px;border:3px solid #F27A1A;background:#fff7ed;color:#111827;font-size:44px;font-weight:800;line-height:68px;box-sizing:border-box;font-variant-numeric:tabular-nums}' +
+          '.rakam3-hane.ok{background:#16a34a;border-color:#16a34a;color:#fff}' +
+          '.rakam3-mesaj{min-height:20px;font-size:14px;font-weight:700;margin:0 0 10px;color:#b91c1c}' +
+          '.rakam3-mesaj.iyi{color:#16a34a}' +
+          '.rakam3-tus{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}' +
+          '.rakam3-tus button{min-height:62px;border-radius:14px;border:2px solid #d1d5db;background:#f9fafb;color:#111827;font-size:30px;font-weight:800;font-family:inherit;cursor:pointer;touch-action:manipulation;-webkit-user-select:none;user-select:none;padding:0}' +
+          '.rakam3-tus button:active{background:#fde4cf;border-color:#F27A1A}' +
+          '.rakam3-tus button.son{grid-column:2}' +
+          '.rakam3-not{font-size:12px;color:#6b7280;margin:12px 0 0}' +
+          '@media (max-width:340px){.rakam3-hane{width:54px;height:64px;font-size:38px;line-height:58px}.rakam3-tus button{min-height:54px;font-size:26px}.rakam3-tus{gap:8px}}' +
+          '@media (max-height:600px){.rakam3-hane{height:58px;line-height:52px;font-size:36px}.rakam3-tus button{min-height:50px}}';
+        (document.head || document.documentElement).appendChild(s);
+      }
+      function kur() {
+        if (kutu) return kutu;
+        stilEkle();
+        kutu = document.createElement('div');
+        kutu.className = 'rakam3';
+        kutu.id = 'rakam3';
+        kutu.hidden = true;
+        kutu.setAttribute('role', 'dialog');
+        kutu.setAttribute('aria-modal', 'true');
+        kutu.setAttribute('aria-labelledby', 'rakam3-baslik');
+        kutu.innerHTML =
+          '<div class="rakam3-kart">' +
+            '<div class="rakam3-baslik" id="rakam3-baslik">Kısa bir kontrol</div>' +
+            '<div class="rakam3-alt">Devam etmek için ekrandaki 3 rakama sırayla dokun.</div>' +
+            '<div class="rakam3-hedef" id="rakam3-hedef" aria-live="polite"></div>' +
+            '<div class="rakam3-mesaj" id="rakam3-mesaj" role="status" aria-live="assertive"></div>' +
+            '<div class="rakam3-tus" id="rakam3-tus"></div>' +
+            '<div class="rakam3-not">Bu kontrol yapılmadan devam edilemez.</div>' +
+          '</div>';
+        kutu.querySelector('#rakam3-tus').addEventListener('click', function (ev) {
+          var b = ev.target && ev.target.closest ? ev.target.closest('button[data-r]') : null;
+          if (!b) return;
+          ev.preventDefault();
+          bas(+b.getAttribute('data-r'));
+        });
+        document.body.appendChild(kutu);
+        return kutu;
+      }
+      function yeniRakamlar() {
+        var havuz = karistir([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+        hedefRakam = havuz.slice(0, 3); // 3 farklı rakam
+        secilen = 0;
+        var h = kutu.querySelector('#rakam3-hedef');
+        h.innerHTML = '';
+        hedefRakam.forEach(function (r) { var d = document.createElement('div'); d.className = 'rakam3-hane'; d.textContent = String(r); h.appendChild(d); });
+        var t = kutu.querySelector('#rakam3-tus');
+        t.innerHTML = '';
+        karistir([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]).forEach(function (r, i) {
+          var b = document.createElement('button');
+          b.type = 'button'; b.setAttribute('data-r', String(r)); b.textContent = String(r);
+          b.setAttribute('aria-label', 'Rakam ' + r);
+          if (i === 9) b.className = 'son';
+          t.appendChild(b);
+        });
+      }
+      function mesaj(m, iyi) {
+        var e = kutu && kutu.querySelector('#rakam3-mesaj');
+        if (!e) return;
+        e.textContent = m || '';
+        e.classList.toggle('iyi', !!iyi);
+      }
+      function goster() {
+        kur();
+        yeniRakamlar();
+        mesaj('');
+        kutu.hidden = false;
+        try { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); } catch (e) {}
+      }
+      function bas(r) {
+        var o = oku(), b = o.bekleyen;
+        if (!b) { if (kutu) kutu.hidden = true; return; }
+        if (r === hedefRakam[secilen]) {
+          var hane = kutu.querySelectorAll('.rakam3-hane')[secilen];
+          if (hane) hane.classList.add('ok');
+          secilen++;
+          if (secilen >= 3) {
+            b.deneme = (b.deneme | 0) + 1;
+            kaydet('gecti', b);
+            o.bekleyen = null;
+            o.hedef = (o.n | 0) + aralik();
+            yaz(o);
+            mesaj('Doğru ✓', true);
+            setTimeout(function () { if (kutu && !oku().bekleyen) kutu.hidden = true; }, 350);
+          }
+          return;
+        }
+        b.deneme = (b.deneme | 0) + 1;
+        yaz(o);
+        kaydet('yanlis', b);
+        yeniRakamlar();
+        mesaj('Yanlış seçim, yeni rakamlar geldi. Tekrar dene.');
+      }
+
+      // ---------- tur bitti ----------
+      function turBitti() {
+        try {
+          var sid = (typeof state !== 'undefined' && state && state.sessionId) ? String(state.sessionId) : null;
+          if (!sid) return;
+          var o = oku();
+          if (o.bekleyen) { goster(); return; }
+          if (o.sonSid === sid) return;
+          var pen = pencere();
+          if (o.pencere !== pen) { o.pencere = pen; o.n = 0; o.hedef = aralik(); }
+          o.n = (o.n | 0) + 1;
+          o.sonSid = sid;
+          if (!(o.hedef > 0)) o.hedef = o.n + aralik();
+          if (o.n >= o.hedef) {
+            if (ucakGorunur()) {
+              o.hedef = o.n + 1; // uçak modu kartıyla aynı tur: bir sonraki tura kayar
+            } else {
+              o.bekleyen = { sid: sid, tur: o.n, t0: Date.now(), deneme: 0 };
+              yaz(o);
+              kaydet('goster', o.bekleyen);
+              goster();
+              return;
+            }
+          }
+          yaz(o);
+        } catch (e) {}
+      }
+      try {
+        if (typeof showThanksScreen === 'function') {
+          var asil = showThanksScreen;
+          showThanksScreen = function () {
+            var r = asil.apply(this, arguments);
+            turBitti();
+            return r;
+          };
+        }
+      } catch (e) {}
+
+      // Çözülmemiş doğrulama varken devam butonları çalışmaz (kart zaten ekranı kaplar; bu ikinci emniyet).
+      function bekleyenVar() {
+        var o = oku(), b = o.bekleyen;
+        if (!b) return false;
+        if (Date.now() - (+b.t0 || 0) > BEKLEYEN_OMUR) { o.bekleyen = null; o.hedef = (o.n | 0) + aralik(); yaz(o); return false; }
+        return true;
+      }
+      document.addEventListener('click', function (ev) {
+        try {
+          var t = ev.target;
+          var b = t && t.closest ? t.closest(TUTULAN) : null;
+          if (!b || !bekleyenVar()) return;
+          ev.preventDefault(); ev.stopImmediatePropagation();
+          goster();
+        } catch (e) {}
+      }, true);
+      function acilis() { try { if (bekleyenVar()) goster(); } catch (e) {} }
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', acilis); else acilis();
+      window.addEventListener('pageshow', acilis);
+    })();
+  </script>
 </body>
 </html>
