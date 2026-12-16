@@ -684,6 +684,8 @@
       border: 2px solid var(--accent, #F27A1A); box-sizing: border-box;
       font-size: 13px; font-weight: 800; line-height: 22px; font-variant-numeric: tabular-nums;
     }
+    /* 15.12.2026 İbrahim: IP ekranında tur sayısı yazısı kaldırıldı (uçak ikonundaki sayı rozeti + "N turu tamamladın!" başlığı gizli; öğeler DOM'da kalır, JS aynı) */
+    .ucak4-sayi, .ucak4-baslik { display: none !important; }
     .ucak4-baslik { font-size: 20px; font-weight: 800; letter-spacing: -0.01em; color: var(--text, #1a1a1a); margin-bottom: 4px; }
     .ucak4-alt { font-size: 14px; line-height: 1.45; color: var(--muted, #6b7280); margin-bottom: 14px; }
     .ucak4-adimlar { list-style: none; text-align: left; margin: 0 0 12px; padding: 0; display: grid; gap: 8px; }
@@ -2829,6 +2831,7 @@
   </script>
   <script>
     var IP_KILIT_AKTIF = false; // 11.12.2026 İbrahim: geçici kapalı. Geri açmak için true yap.
+    var IP_UYARI_AKTIF = true; // 16.12.2026 İbrahim: uçak modu / IP değişimi hatırlatması her 4. turda (4, 8, 12…) BİR KEZ çıkar; "Yaptım" ile kapanır, IP kontrolü yapılmaz. Kapatmak için false yap.
     /* UCAK4 v5 (10.12.2026, IP KİLİDİ SIKILAŞTIRMA — YAYINLANMADI). v4'ün üstüne; tur akışı, kayıt, Seans aynı.
        Her seansta her 4. tamamlanan turda (4, 8, 12 …) teşekkür ekranında uçak modu kartı; "Yaptım" IP değişene kadar kilitli.
        Tur sayımı telefonda (localStorage 'tkUcak4'), 8 seans penceresi [S−2 dk, S+1 saat), Pazar yok.
@@ -3238,6 +3241,7 @@
         kart.hidden = false;
       }
       function kilitGuncelle() {
+        if (!IP_UYARI_AKTIF) { try { if (kart) kart.hidden = true; } catch (eU) {} return; }
         try {
           var o = durum();
           if (!o.kilit) return;
@@ -3266,6 +3270,7 @@
 
       // ---------- tur bitti ----------
       function turBitti() {
+        if (!IP_UYARI_AKTIF) { try { if (kart) kart.hidden = true; } catch (eU) {} return; } // 16.12: hatırlatma bayrakla kapalı
         try {
           var sid = null;
           try { sid = (typeof state !== 'undefined' && state && state.sessionId) ? String(state.sessionId) : null; } catch (eS) {}
@@ -3403,6 +3408,7 @@
       }
       goc();
       function acilis() {
+        if (!IP_UYARI_AKTIF) { try { if (kart) kart.hidden = true; } catch (eU) {} return; }
         try {
           if (tarayiciKesikMi()) kesintiBasla('tarayici'); else kesintiBitti('tarayici');
           var o = durum();
